@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>5D Penteract Projection Engine</title>
+    <style>
+        body { 
+            margin: 0; background-color: #000; color: #f8fafc; 
+            font-family: 'Segoe UI', sans-serif; display: flex; height: 100vh; overflow: hidden;
+        }
+        
+        .sidebar { 
+            width: 150px; 
+            padding: 15px; 
+            border-right: 1px solid rgba(255, 255, 255, 0.05); 
+            display: flex; flex-direction: column; gap: 15px; 
+            background: rgba(10, 10, 10, 0.6); 
+            backdrop-filter: blur(8px); 
+            position: absolute; left: 0; top: 0; bottom: 0; z-index: 10;
+            transition: transform 0.4s ease-in-out, opacity 0.4s ease-in-out;
+        }
+        
+        .sidebar.hidden {
+            transform: translateX(-100%);
+            opacity: 0; 
+        }
+        
+        .sidebar h3 {
+            margin: 0; font-size: 1rem; color: #cbd5e1; text-align: center;
+        }
+
+        .main-view { 
+            position: absolute; top: 0; left: 0;
+            width: 100vw; height: 100vh; 
+            display: flex; align-items: center; justify-content: center; 
+            z-index: 1;
+        }
+
+        .controls { display: flex; flex-direction: column; gap: 8px; }
+        button { 
+            background: rgba(37, 99, 235, 0.8); color: white; border: none; 
+            padding: 6px; 
+            font-size: 0.75em; 
+            border-radius: 4px; cursor: pointer; transition: 0.2s;
+        }
+        button:hover { background: rgba(29, 78, 216, 1); }
+        #btnReset { background: rgba(71, 85, 105, 0.6); }
+        #btnReset:hover { background: rgba(71, 85, 105, 1); }
+        
+        .slider-group { display: flex; flex-direction: column; gap: 8px; }
+        .slider-row { 
+            display: flex; justify-content: space-between; 
+            font-size: 0.7rem; color: #94a3b8; margin-bottom: -4px;
+        }
+        input[type=range] { 
+            width: 100%; cursor: pointer; accent-color: #06b6d4; height: 4px;
+        }
+
+        canvas { display: block; cursor: grab; }
+        canvas:active { cursor: grabbing; }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <h3>Penteract</h3>
+        
+        <div class="controls">
+            <button id="btnAnimate">Toggle Animation</button>
+            <button id="btnReset">Reset View</button>
+        </div>
+
+        <div class="slider-group">
+            <div class="slider-row"><span>Zoom</span><b id="val-zoom">250.00</b></div>
+            <input type="range" id="zoom-slider" min="0.5" max="300.0" step="0.5" value="250.0">
+            
+            <hr style="width:100%; border:0; border-top:1px solid rgba(255,255,255,0.1); margin: 5px 0;">
+            
+            <div class="slider-row"><span>XW Rot</span><b id="val-xw">0.00</b></div>
+            <input type="range" id="rot-xw" min="0" max="6.28" step="0.01" value="0">
+            
+            <div class="slider-row"><span>YW Rot</span><b id="val-yw">0.00</b></div>
+            <input type="range" id="rot-yw" min="0" max="6.28" step="0.01" value="0">
+            
+            <div class="slider-row"><span>ZW Rot</span><b id="val-zw">0.00</b></div>
+            <input type="range" id="rot-zw" min="0" max="6.28" step="0.01" value="0">
+            
+            <div class="slider-row"><span>XV Rot</span><b id="val-xv">0.00</b></div>
+            <input type="range" id="rot-xv" min="0" max="6.28" step="0.01" value="0">
+            
+            <div class="slider-row"><span>YV Rot</span><b id="val-yv">0.00</b></div>
+            <input type="range" id="rot-yv" min="0" max="6.28" step="0.01" value="0">
+        </div>
+    </div>
+
+    <div class="main-view">
+        <canvas id="hypercanvas"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('hypercanvas');
+        const ctx = canvas.getContext('2d');
+        let zoom = 250.0;
+        let isAnimating = true;
+        
+        const angles = { xw: 0, yw: 0, zw: 0, xv: 0, yv: 0, x: 0, y: 0 };
+        const vertices = Array.from({length: 32}, (_, i) => ({
+            x: (i & 1 ? 1 : -1), y: (i & 2 ? 1 : -1), z: (i & 4 ? 1 : -1), w: (i & 8 ? 1 : -1), v: (i & 16 ? 1 : -1)
+        }));
+
+        const planeColors = [
+            '255, 0, 0',
+            '0, 255, 0',
+            '0, 0, 255',
+            '255, 255, 0',
+            '0, 255, 255',
+            '255, 0, 255',
+            '255, 128, 0',
+            '128, 0, 255',
+            '0, 255, 128',
+            '255, 0, 128'
+        ];
+
+        const faces = [];
+        const dimensions = [1, 2, 4, 8, 16];
+        let colorIndex = 0;
+
+        for (let i = 0; i < dimensions.length; i++) {
+            for (let j = i + 1; j < dimensions.length; j++) {
+                const d1 = dimensions[i];
+                const d2 = dimensions[j];
+                const mask = d1 | d2;
+                for (let k = 0; k < 32; k++) {
+                    if ((k & mask) === 0) {
+                        faces.push({
+                            indices: [k, k | d1, k | d1 | d2, k | d2],
+                            colorRGB: planeColors[colorIndex]
+                        });
+                    }
+                }
+                colorIndex++;
+            }
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            draw();
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const scale = Math.min(canvas.width, canvas.height) * 0.45 * (zoom / 8);
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+
+            const projected = vertices.map(v => {
+                let p = { ...v };
+                const rot = (p, a, b, angle) => {
+                    const c = Math.cos(angle), s = Math.sin(angle);
+                    const v1 = p[a], v2 = p[b];
+                    p[a] = v1 * c - v2 * s; p[b] = v1 * s + v2 * c;
+                };
+                
+                rot(p, 'x', 'w', angles.xw); rot(p, 'y', 'w', angles.yw);
+                rot(p, 'z', 'w', angles.zw); rot(p, 'x', 'v', angles.xv);
+                rot(p, 'y', 'v', angles.yv);
+                rot(p, 'y', 'z', angles.x);
+                rot(p, 'x', 'z', angles.y);
+
+                const fov = 3.5;
+                const d5 = fov - p.v;
+                const d4 = fov - (p.w / d5);
+                const d3 = fov - (p.z / d5 / d4);
+                
+                return { 
+                    x: (p.x / d5 / d4 / d3) * scale + centerX, 
+                    y: (p.y / d5 / d4 / d3) * scale + centerY,
+                    depth: d5 * d4 * d3 
+                };
+            });
+
+            const projectedFaces = faces.map(face => {
+                const pts = face.indices.map(idx => projected[idx]);
+                const avgDepth = (pts[0].depth + pts[1].depth + pts[2].depth + pts[3].depth) / 4;
+                return { pts, avgDepth, colorRGB: face.colorRGB };
+            });
+
+            projectedFaces.sort((a, b) => b.avgDepth - a.avgDepth);
+
+            projectedFaces.forEach(face => {
+                ctx.beginPath();
+                ctx.moveTo(face.pts[0].x, face.pts[0].y);
+                ctx.lineTo(face.pts[1].x, face.pts[1].y);
+                ctx.lineTo(face.pts[2].x, face.pts[2].y);
+                ctx.lineTo(face.pts[3].x, face.pts[3].y);
+                ctx.closePath();
+                
+                ctx.fillStyle = `rgba(${face.colorRGB}, 0.3)`;
+                ctx.fill();
+                
+                // Reduced line width to 2px (80% smaller than 10px) and rounded line joints
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2;
+                ctx.lineJoin = 'round';
+                ctx.stroke();
+            });
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+            for (let i = 0; i < 32; i++) {
+                ctx.beginPath();
+                ctx.arc(projected[i].x, projected[i].y, 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        const sidebar = document.querySelector('.sidebar');
+        let hideTimeout = setTimeout(() => {
+            sidebar.classList.add('hidden');
+        }, 3000);
+
+        window.addEventListener('mousemove', (e) => {
+            if (e.clientX < 50 || sidebar.contains(e.target)) {
+                sidebar.classList.remove('hidden');
+                clearTimeout(hideTimeout);
+                hideTimeout = setTimeout(() => {
+                    sidebar.classList.add('hidden');
+                }, 3000);
+            }
+        });
+
+        let isDragging = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button === 0) { 
+                isDragging = true;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (e.button === 0) {
+                isDragging = false;
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+
+            const deltaX = e.clientX - lastMouseX;
+            const deltaY = e.clientY - lastMouseY;
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+
+            const sensitivity = 0.005;
+
+            angles.xw = (angles.xw + deltaX * sensitivity) % 6.28;
+            if (angles.xw < 0) angles.xw += 6.28; 
+            
+            angles.yw = (angles.yw + deltaY * sensitivity) % 6.28;
+            if (angles.yw < 0) angles.yw += 6.28;
+
+            document.getElementById('rot-xw').value = angles.xw;
+            document.getElementById('val-xw').textContent = angles.xw.toFixed(2);
+            document.getElementById('rot-yw').value = angles.yw;
+            document.getElementById('val-yw').textContent = angles.yw.toFixed(2);
+
+            draw();
+        });
+
+        window.addEventListener('keydown', (e) => {
+            const rotStep = 0.05;
+            if (e.key === 'ArrowUp') {
+                angles.x = (angles.x - rotStep) % 6.28;
+                draw();
+                e.preventDefault();
+            } else if (e.key === 'ArrowDown') {
+                angles.x = (angles.x + rotStep) % 6.28;
+                draw();
+                e.preventDefault();
+            } else if (e.key === 'ArrowLeft') {
+                angles.y = (angles.y - rotStep) % 6.28;
+                draw();
+                e.preventDefault();
+            } else if (e.key === 'ArrowRight') {
+                angles.y = (angles.y + rotStep) % 6.28;
+                draw();
+                e.preventDefault();
+            }
+        });
+
+        function animateLoop() {
+            if (!isAnimating) return; 
+            
+            angles.xw = (angles.xw + 0.002) % 6.28; 
+            angles.yw = (angles.yw + 0.002) % 6.28; 
+            angles.xv = (angles.xv + 0.002) % 6.28;
+            
+            document.getElementById('rot-xw').value = angles.xw;
+            document.getElementById('val-xw').textContent = angles.xw.toFixed(2);
+            document.getElementById('rot-yw').value = angles.yw;
+            document.getElementById('val-yw').textContent = angles.yw.toFixed(2);
+            document.getElementById('rot-xv').value = angles.xv;
+            document.getElementById('val-xv').textContent = angles.xv.toFixed(2);
+
+            draw();
+            requestAnimationFrame(animateLoop);
+        }
+
+        function toggleAnimation() {
+            isAnimating = !isAnimating;
+            if (isAnimating) {
+                animateLoop();
+            }
+        }
+
+        canvas.addEventListener('dblclick', toggleAnimation);
+        document.getElementById('btnAnimate').addEventListener('click', toggleAnimation);
+
+        document.getElementById('zoom-slider').addEventListener('input', (e) => {
+            zoom = parseFloat(e.target.value);
+            document.getElementById('val-zoom').textContent = zoom.toFixed(2);
+            draw();
+        });
+
+        ['xw', 'yw', 'zw', 'xv', 'yv'].forEach(key => {
+            document.getElementById(`rot-${key}`).addEventListener('input', (e) => {
+                angles[key] = parseFloat(e.target.value);
+                document.getElementById(`val-${key}`).textContent = angles[key].toFixed(2);
+                draw();
+            });
+        });
+
+        document.getElementById('btnReset').addEventListener('click', () => location.reload());
+
+        resizeCanvas();
+        animateLoop();
+    </script>
+</body>
+</html>
