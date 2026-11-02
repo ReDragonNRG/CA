@@ -1,0 +1,290 @@
+
+                        <!DOCTYPE html>
+                        <html lang="en">
+                        <head>
+                            <meta charset="UTF-8">
+                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+							<style>
+								body {
+									background-color: white; /* Ensure the iframe has a white background */
+								}
+
+								
+							</style>
+                        </head>
+                        <body>
+                            <!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Lens: Advanced Manifold Lab</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #020205; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        
+        /* The HUD (Heads Up Display) */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            width: 280px;
+            background: rgba(10, 15, 25, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            border-radius: 8px;
+            padding: 20px;
+            color: #00ffcc;
+            transition: opacity 0.8s ease, transform 0.8s ease;
+            z-index: 100;
+            user-select: none;
+        }
+
+        #hud.hidden {
+            opacity: 0;
+            transform: translateX(-300px);
+            pointer-events: none;
+        }
+
+        .title { font-size: 16px; font-weight: bold; letter-spacing: 2px; margin-bottom: 15px; border-bottom: 1px solid rgba(0, 255, 204, 0.2); padding-bottom: 5px; }
+        
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 11px; text-transform: uppercase; margin-bottom: 5px; opacity: 0.8; }
+        
+        input[type=range] {
+            width: 100%;
+            background: transparent;
+            appearance: none;
+            cursor: pointer;
+        }
+
+        input[type=range]::-webkit-slider-runnable-track { background: rgba(0, 255, 204, 0.2); height: 4px; border-radius: 2px; }
+        input[type=range]::-webkit-slider-thumb {
+            appearance: none;
+            height: 14px;
+            width: 14px;
+            border-radius: 50%;
+            background: #00ffcc;
+            margin-top: -5px;
+            box-shadow: 0 0 10px #00ffcc;
+        }
+
+        /* Toggle Button */
+        #toggle-btn {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            width: 40px;
+            height: 40px;
+            background: rgba(0, 255, 204, 0.1);
+            border: 1px solid rgba(0, 255, 204, 0.4);
+            border-radius: 50%;
+            color: #00ffcc;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            z-index: 101;
+            transition: all 0.3s;
+        }
+        #toggle-btn:hover { background: rgba(0, 255, 204, 0.3); transform: scale(1.1); }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            text-align: center;
+            color: rgba(0, 255, 204, 0.4);
+            font-size: 11px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <button id="toggle-btn">⚙</button>
+
+    <div id="hud">
+        <div class="title">MANIFOLD CONTROL</div>
+        
+        <div class="control-group">
+            <label id="label-R">Major Radius (Structure)</label>
+            <input type="range" id="param-R" min="3" max="10" step="0.1" value="5">
+        </div>
+
+        <div class="control-group">
+            <label id="label-r">Minor Radius (Thickness)</label>
+            <input type="range" id="param-r" min="0.5" max="4" step="0.1" value="2">
+        </div>
+
+        <div class="control-group">
+            <label id="label-gamma">Decay (γ - Dissipation)</label>
+            <input type="range" id="param-gamma" min="0" max="0.2" step="0.001" value="0.05">
+        </div>
+
+        <div class="control-group">
+            <label id="label-omega">Rotation (ω - Tempo)</label>
+            <input type="range" id="param-omega" min="0.1" max="2" step="0.1" value="0.5">
+        </div>
+
+        <div class="control-group">
+            <label id="label-winding">Winding (Tightness)</label>
+            <input type="range" id="param-winding" min="0" max="15" step="0.5" value="4">
+        </div>
+    </div>
+
+    <div id="instructions">DRAG TO NAVIGATE | SCROLL TO ZOOM | CLICK ⚙ TO REVEAL CONTROLS</div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- State & Parameters ---
+        const params = {
+            R: 5,
+            r_init: 2,
+            gamma: 0.05,
+            omega: 0.5,
+            winding: 4,
+            particleCount: 6000
+        };
+
+        let hudVisible = true;
+        let mouseTimer;
+
+        // --- Scene Setup ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        camera.position.set(12, 12, 12);
+        controls.enableDamping = true;
+
+        // --- Objects ---
+        // The Torus (The Map)
+        const torusGeo = new THREE.TorusGeometry(params.R, params.r_init, 32, 100);
+        const torusMat = new THREE.MeshBasicMaterial({ color: 0x004466, wireframe: true, transparent: true, opacity: 0.15 });
+        const torus = new THREE.Mesh(torusGeo, torusMat);
+        scene.add(torus);
+
+        // The Particles (The Signal)
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(params.particleCount * 3);
+        const colors = new Float32Array(params.particleCount * 3);
+        const phases = new Float32Array(params.particleCount);
+
+        for (let i = 0; i < params.particleCount; i++) {
+            phases[i] = Math.random() * Math.PI * 2;
+            colors[i * 3] = 0;
+            colors[i * 3 + 1] = 1;
+            colors[i * 3 + 2] = 0.8;
+        }
+
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        const material = new THREE.PointsMaterial({ size: 0.04, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending });
+        const particles = new THREE.Points(geometry, material);
+        scene.add(particles);
+
+        // --- UI Logic ---
+        const hud = document.getElementById('hud');
+        const toggleBtn = document.getElementById('toggle-btn');
+
+        toggleBtn.addEventListener('click', () => {
+            hudVisible = !hudVisible;
+            hud.classList.toggle('hidden', !hudVisible);
+        });
+
+        // Auto-hide logic
+        function resetTimer() {
+            hudVisible = true;
+            hud.classList.remove('hidden');
+            clearTimeout(mouseTimer);
+            mouseTimer = setTimeout(() => {
+                if(hudVisible) {
+                    hud.classList.add('hidden');
+                }
+            }, 4000);
+        }
+
+        window.addEventListener('mousemove', resetTimer);
+
+        // Parameter Listeners
+        document.getElementById('param-R').addEventListener('input', (e) => { 
+            params.R = parseFloat(e.target.value); 
+            torus.scale.set(params.R/5, params.R/5, 1); // Crude approximation for torus scale
+        });
+        document.getElementById('param-r').addEventListener('input', (e) => { params.r_init = parseFloat(e.target.value); });
+        document.getElementById('param-gamma').addEventListener('input', (e) => { params.gamma = parseFloat(e.target.value); });
+        document.getElementById('param-omega').addEventListener('input', (e) => { params.omega = parseFloat(e.target.value); });
+        document.getElementById('param-winding').addEventListener('input', (e) => { params.winding = parseFloat(e.target.value); });
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const posAttr = geometry.attributes.position;
+            const colAttr = geometry.attributes.color;
+
+            for (let i = 0; i < params.particleCount; i++) {
+                // 1. Rotation (omega)
+                phases[i] += 0.002 * params.omega;
+                if (phases[i] > Math.PI * 2) phases[i] -= Math.PI * 2;
+
+                const theta = phases[i];
+                
+                // 2. Winding (tightness)
+                const phi = theta * params.winding; 
+
+                // 3. Decay (gamma) - The Logarithmic Spiral
+                const current_r = params.r_init * Math.exp(-params.gamma * theta);
+
+                // 4. Torus Mapping
+                const x = (params.R + current_r * Math.cos(phi)) * Math.cos(theta);
+                const y = (params.R + current_r * Math.cos(phi)) * Math.sin(theta);
+                const z = current_r * Math.sin(phi);
+
+                posAttr.setXYZ(i, x, y, z);
+
+                // 5. Visual Decay (color fades as radius shrinks)
+                const fade = Math.max(0, current_r / params.r_init);
+                colAttr.setXYZ(i, 0, fade, fade * 0.8);
+            }
+
+            posAttr.needsUpdate = true;
+            colAttr.needsUpdate = true;
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
+
+							<script>
+                            	
+							</script>
+                        </body>
+                        </html>
+                    
