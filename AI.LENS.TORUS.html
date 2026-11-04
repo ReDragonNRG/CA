@@ -1,0 +1,350 @@
+
+                        <!DOCTYPE html>
+                        <html lang="en">
+                        <head>
+                            <meta charset="UTF-8">
+                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+							<style>
+								body {
+									background-color: white; /* Ensure the iframe has a white background */
+								}
+
+								
+							</style>
+                        </head>
+                        <body>
+                            <!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Lens: Singularity Lab</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #020205; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+        }
+
+        /* The Ghost HUD Container - Invisible until hover */
+        #hud-wrapper {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            width: 15px; 
+            z-index: 100;
+            display: flex;
+            align-items: center;
+        }
+
+        /* The actual Panel - 100% Opaque Black */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: -300px; 
+            width: 280px;
+            background: #000000; /* Pure Black */
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-left: none;
+            border-radius: 0 8px 8px 0;
+            padding: 20px;
+            color: #eeeeee;
+            transition: left 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+            user-select: none;
+            box-shadow: 10px 0 30px rgba(0,0,0,1);
+        }
+
+        /* Reveal when hovering the wrapper */
+        #hud-wrapper:hover #hud {
+            left: 0px;
+        }
+
+        .title { font-size: 14px; font-weight: bold; letter-spacing: 2px; margin-bottom: 15px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 5px; text-transform: uppercase; color: #ffffff; }
+
+        .control-group { margin-bottom: 15px; }
+        .control-group label { display: block; font-size: 10px; text-transform: uppercase; margin-bottom: 5px; opacity: 0.6; letter-spacing: 1px; }
+
+        input[type=range] {
+            width: 100%;
+            background: transparent;
+            appearance: none;
+            cursor: pointer;
+        }
+        input[type=range]::-webkit-slider-runnable-track { background: rgba(255, 255, 255, 0.1); height: 3px; border-radius: 2px; }
+        input[type=range]::-webkit-slider-thumb {
+            appearance: none;
+            height: 12px;
+            width: 12px;
+            border-radius: 50%;
+            background: #ffffff;
+            margin-top: -4.5px;
+            box-shadow: 0 0 8px #ffffff;
+        }
+
+        input[type=color] {
+            width: 100%;
+            height: 25px;
+            border: none;
+            background: none;
+            cursor: pointer;
+        }
+
+        .btn-container { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+        .action-btn {
+            padding: 8px;
+            font-size: 10px;
+            letter-spacing: 1px;
+            cursor: pointer;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: #cccccc;
+            transition: all 0.2s;
+        }
+        .action-btn:hover { background: rgba(255, 255, 255, 0.1); }
+        .action-btn.active { background: #ffffff; color: #000000; }
+        
+        #maxim-btn { border-color: rgba(255, 150, 0, 0.5); color: #ff9600; }
+
+    </style>
+</head>
+<body>
+
+    <div id="hud-wrapper">
+        <div id="hud">
+            <div class="title">Singularity Control</div>
+
+            <div class="control-group">
+                <label>Structure Color</label>
+                <input type="color" id="param-color-structure" value="#333333">
+            </div >
+
+            <div class="control-group">
+                <label>Emanation Color</label>
+                <input type="color" id="param-color-particles" value="#ffffff">
+            </div >
+
+            <div class="control-group">
+                <label>Major Radius</label>
+                <input type="range" id="param-R" min="0" max="200" step="1" value="100">
+            </div >
+            <div class="control-group">
+                <label>Minor Radius</label>
+                <input type="range" id="param-r" min="0" max="200" step="1" value="100">
+            </div >
+            <div class="control-group">
+                <label>Decay (Dissipation)</label>
+                <input type="range" id="param-gamma" min="0" max="1" step="0.001" value="0">
+            </div >
+            <div class="control-group">
+                <label>Rotation (Tempo)</label>
+                <input type="range" id="param-omega" min="0" max="200" step="0.1" value="100">
+            </div >
+            <div class="control-group">
+                <label>Winding (Tightness)</label>
+                <input type="range" id="param-winding" min="0" max="200" step="0.5" value="50">
+            </div >
+
+            <div class="btn-container">
+                <button id="pause-btn" class="action-btn">PAUSE</button>
+                <button id="maxim-btn" class="action-btn">MAXIM</button>
+                <button id="pulse-btn" class="action-btn" style="grid-column: span 2;">PULSE SEQUENCE</button>
+            </div >
+        </div >
+    </div >
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const params = {
+            R: 100,
+            r_init: 100,
+            gamma: 0,
+            omega: 100,
+            winding: 50,
+            particleCount: 8000,
+            isPulsing: false,
+            isPaused: false,
+            colorStructure: '#333333',
+            colorParticles: '#ffffff'
+        };
+
+        const baseParams = { ...params };
+        const limits = { R: 200, r_init: 200, gamma: 1, omega: 200, winding: 200 };
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 1, 3000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+        
+        const controls = new OrbitControls(camera, renderer.domElement);
+        camera.position.set(70, 70, 70);
+        controls.enableDamping = true;
+
+        const manifoldGroup = new THREE.Group();
+        scene.add(manifoldGroup);
+
+        const torusGeo = new THREE.TorusGeometry(params.R, params.r_init, 32, 100);
+        const torusMat = new THREE.MeshBasicMaterial({ color: params.colorStructure, wireframe: true, transparent: true, opacity: 0.15 });
+        const torus = new THREE.Mesh(torusGeo, torusMat);
+        manifoldGroup.add(torus);
+
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(params.particleCount * 3);
+        const colors = new Float32Array(params.particleCount * 3);
+        const phases = new Float32Array(params.particleCount);
+        for (let i = 0; i < params.particleCount; i++) {
+            phases[i] = Math.random() * Math.PI * 2;
+        }
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        const material = new THREE.PointsMaterial({ size: 0.6, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending });
+        const particles = new THREE.Points(geometry, material);
+        manifoldGroup.add(particles);
+
+        const pauseBtn = document.getElementById('pause-btn');
+        const pulseBtn = document.getElementById('pulse-btn');
+        const maximBtn = document.getElementById('maxim-btn');
+
+        function syncPauseUI() {
+            pauseBtn.classList.toggle('active', params.isPaused);
+            pauseBtn.innerText = params.isPaused ? "RESUME" : "PAUSE";
+        }
+
+        pauseBtn.addEventListener('click', () => {
+            params.isPaused = !params.isPaused;
+            syncPauseUI();
+        });
+
+        renderer.domElement.addEventListener('dblclick', () => {
+            params.isPaused = !params.isPaused;
+            syncPauseUI();
+        });
+
+        pulseBtn.addEventListener('click', () => {
+            params.isPulsing = !params.isPulsing;
+            pulseBtn.classList.toggle('active', params.isPulsing);
+        });
+
+        maximBtn.addEventListener('click', () => {
+            baseParams.R = limits.R;
+            baseParams.r_init = limits.r_init;
+            baseParams.gamma = limits.gamma;
+            baseParams.omega = limits.omega;
+            baseParams.winding = limits.winding;
+            document.getElementById('param-R').value = limits.R;
+            document.getElementById('param-r').value = limits.r_init;
+            document.getElementById('param-gamma').value = limits.gamma;
+            document.getElementById('param-omega').value = limits.omega;
+            document.getElementById('param-winding').value = limits.winding;
+        });
+
+        function updateBase(key, val) {
+            baseParams[key] = val;
+            params[key] = val;
+            params.isPulsing = false;
+            pulseBtn.classList.remove('active');
+            
+            if (key === 'R' || key === 'r_init') {
+                torus.geometry.dispose();
+                torus.geometry = new THREE.TorusGeometry(params.R, params.r_init, 32, 100);
+            }
+        }
+
+        document.getElementById('param-R').addEventListener('input', (e) => updateBase('R', parseFloat(e.target.value)));
+        document.getElementById('param-r').addEventListener('input', (e) => updateBase('r_init', parseFloat(e.target.value)));
+        document.getElementById('param-gamma').addEventListener('input', (e) => updateBase('gamma', parseFloat(e.target.value)));
+        document.getElementById('param-omega').addEventListener('input', (e) => updateBase('omega', parseFloat(e.target.value)));
+        document.getElementById('param-winding').addEventListener('input', (e) => updateBase('winding', parseFloat(e.target.value)));
+        
+        document.getElementById('param-color-structure').addEventListener('input', (e) => {
+            params.colorStructure = e.target.value;
+            torusMat.color.set(params.colorStructure);
+        });
+
+        document.getElementById('param-color-particles').addEventListener('input', (e) => {
+            params.colorParticles = e.target.value;
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const t = performance.now() * 0.001;
+
+            if (!params.isPaused) {
+                if (params.isPulsing) {
+                    params.R = baseParams.R + Math.sin(t * 0.5) * 20;
+                    params.r_init = baseParams.r_init + Math.cos(t * 0.7) * 20;
+                    params.gamma = baseParams.gamma + Math.sin(t * 0.3) * 0.05;
+                    params.omega = baseParams.omega + Math.sin(t * 1.2) * 10;
+                    params.winding = baseParams.winding + Math.cos(t * 0.5) * 5;
+                } else {
+                    params.R = baseParams.R;
+                    params.r_init = baseParams.r_init;
+                    params.gamma = baseParams.gamma;
+                    params.omega = baseParams.omega;
+                    params.winding = baseParams.winding;
+                }
+
+                manifoldGroup.rotation.y += 0.00003 * params.omega;
+                manifoldGroup.rotation.x += 0.000015 * params.omega;
+            }
+
+            const posAttr = geometry.attributes.position;
+            const colAttr = geometry.attributes.color;
+            const pColor = new THREE.Color(params.colorParticles);
+            
+            for (let i = 0; i < params.particleCount; i++) {
+                if (!params.isPaused) {
+                    phases[i] += 0.002 * params.omega;
+                    if (phases[i] > Math.PI * 2) phases[i] -= Math.PI * 2;
+                }
+                
+                const theta = phases[i];
+                const phi = theta * params.winding;
+                const current_r = params.r_init * Math.exp(-params.gamma * theta);
+                
+                const x = (params.R + current_r * Math.cos(phi)) * Math.cos(theta);
+                const y = (params.R + current_r * Math.cos(phi)) * Math.sin(theta);
+                const z = current_r * Math.sin(phi);
+                
+                posAttr.setXYZ(i, x, y, z);
+                const fade = Math.max(0, current_r / params.r_init);
+                colAttr.setXYZ(i, pColor.r * fade, pColor.g * fade, pColor.b * fade);
+            }
+
+            posAttr.needsUpdate = true;
+            colAttr.needsUpdate = true;
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
+
+							<script>
+                            	
+							</script>
+                        </body>
+                        </html>
+                    
