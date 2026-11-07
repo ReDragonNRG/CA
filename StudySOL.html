@@ -1,0 +1,180 @@
+
+                        <!DOCTYPE html>
+                        <html lang="en">
+                        <head>
+                            <meta charset="UTF-8">
+                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+							<style>
+								body {
+									background-color: white; /* Ensure the iframe has a white background */
+								}
+
+								
+							</style>
+                        </head>
+                        <body>
+                            <!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gravity Well Simulation</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+
+<script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // --- Setup ---
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 5000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    camera.position.set(150, 150, 250);
+
+    // --- Constants ---
+    const G = 1;
+    const SUN_MASS = 8000;
+
+    // --- Textures ---
+    function createCircleTexture(color, isSun = false) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256; canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+        if (isSun) {
+            gradient.addColorStop(0, '#ffffff');
+            gradient.addColorStop(0.2, color);
+            gradient.addColorStop(1, 'rgba(255, 150, 0, 0)');
+        } else {
+            gradient.addColorStop(0, color);
+            gradient.addColorStop(1, 'rgba(0,0,0,0)');
+        }
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 256, 256);
+        return new THREE.CanvasTexture(canvas);
+    }
+
+    // --- The Gravity Well (Grid) ---
+    // A high-segment plane to allow for smooth deformation
+    const gridRes = 60;
+    const gridGeom = new THREE.PlaneGeometry(600, 600, gridRes, gridRes);
+    const gridMat = new THREE.MeshBasicMaterial({ 
+        color: 0x0044ff, 
+        wireframe: true, 
+        transparent: true, 
+        opacity: 0.3 
+    });
+    const grid = new THREE.Mesh(gridGeom, gridMat);
+    grid.rotation.x = -Math.PI / 2; // Lay it flat
+    scene.add(grid);
+
+    // --- Celestial Bodies ---
+    const bodies = [];
+
+    function addBody(mass, distance, color, size, initialVel) {
+        const mat = new THREE.SpriteMaterial({ map: createCircleTexture(color) });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(size, size, 1);
+        scene.add(sprite);
+
+        bodies.push({
+            sprite,
+            mass,
+            pos: new THREE.Vector3(distance, 0, 0),
+            vel: new THREE.Vector3(0, 0, initialVel),
+        });
+    }
+
+    // Sun [1]
+    const sunMat = new THREE.SpriteMaterial({ map: createCircleTexture('#ffcc00', true) });
+    const sun = new THREE.Sprite(sunMat);
+    sun.scale.set(40, 40, 1);
+    scene.add(sun);
+
+    // Add Planets (Order: Mercury, Venus, Earth, Mars, Jupiter)
+    addBody(5, 60, '#A5A5A5', 5, Math.sqrt(G * SUN_MASS / 60));
+    addBody(10, 100, '#e3bb76', 8, Math.sqrt(G * SUN_MASS / 100));
+    addBody(10, 150, '#2271b3', 9, Math.sqrt(G * SUN_MASS / 150));
+    addBody(5, 200, '#e27b58', 6, Math.sqrt(G * SUN_MASS / 200));
+    addBody(100, 300, '#d39c7e', 20, Math.sqrt(G * SUN_MASS / 300));
+
+    // --- Animation Loop ---
+    function animate() {
+        requestAnimationFrame(animate);
+
+        // 1. Physics: Update Body Positions
+        bodies.forEach(body => {
+            const diff = new THREE.Vector3(0, 0, 0).sub(body.pos);
+            const r = diff.length();
+            const forceMag = (G * SUN_MASS * body.mass) / (r * r);
+            const force = diff.normalize().multiplyScalar(forceMag);
+
+            const acceleration = force.divideScalar(body.mass);
+            body.vel.add(acceleration);
+            body.pos.add(body.vel);
+            body.sprite.position.copy(body.pos);
+        });
+
+        // 2. Visual: Deform the Grid (The Gravity Well)
+        const posAttr = gridGeom.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+            // In PlaneGeometry, vertices are (x, y, 0) on the plane
+            let vx = posAttr.getX(i);
+            let vz = posAttr.getY(i); 
+            let vy = 0; // We are modifying the 'up' axis (which is the Z in local plane space)
+
+            // Calculate pull from Sun
+            const distToSun = Math.sqrt(vx * vx + vz * vz);
+            vy -= (SUN_MASS / (distToSun + 20));
+
+            // Calculate pull from each planet
+            bodies.forEach(body => {
+                const dx = vx - body.pos.x;
+                const dz = vz - body.pos.z;
+                const dist = Math.sqrt(dx * dx + dz * dz);
+                vy -= (body.mass * 2 / (dist + 10));
+            });
+
+            posAttr.setZ(i, vy); // Apply deformation to the Z axis of the plane
+        }
+        posAttr.needsUpdate = true;
+
+        controls.update();
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+</script>
+</body>
+</html>
+
+							<script>
+                            	
+							</script>
+                        </body>
+                        </html>
+                    
