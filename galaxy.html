@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>WebGPU 131K Particle Galaxy & Black Hole Simulator</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #020308;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #e8eefc;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: grab;
+    }
+
+    canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Auto-Hiding HUD scaled down 20% */
+    #hud {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      width: 240px;
+      background: rgba(8, 12, 24, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(120, 170, 255, 0.25);
+      border-radius: 11px;
+      padding: 12px;
+      z-index: 20;
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.72);
+      transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #hud.hidden {
+      opacity: 0;
+      transform: translateY(-8px);
+      pointer-events: none;
+    }
+
+    .hud-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 9px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .hud-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #8ab4ff;
+    }
+
+    .badge {
+      font-size: 9px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .section-label {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #64748b;
+      margin: 7px 0 5px;
+    }
+
+    .control-group {
+      margin-bottom: 8px;
+    }
+
+    .control-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      margin-bottom: 3px;
+      color: #cbd5e1;
+    }
+
+    .control-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #7dd3fc;
+      font-weight: 600;
+      font-size: 10px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 3px;
+      background: rgba(148, 163, 184, 0.22);
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    .xyz-row {
+      display: grid;
+      grid-template-columns: 14px 1fr 36px;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 5px;
+      font-size: 10px;
+    }
+
+    .axis-tag {
+      font-weight: 800;
+      font-family: monospace;
+    }
+    .axis-x { color: #f87171; }
+    .axis-y { color: #4ade80; }
+    .axis-z { color: #60a5fa; }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+      margin-top: 8px;
+    }
+
+    button {
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #e0f2fe;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 5px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    button:hover {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: rgba(56, 189, 248, 0.6);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gpu-canvas"></canvas>
+
+  <div id="hud">
+    <div class="hud-header">
+      <span class="hud-title">Galaxy Compute</span>
+      <span id="backend-badge" class="badge">INIT...</span>
+    </div>
+
+    <div class="section-label">Camera Coordinates</div>
+    <div class="xyz-row">
+      <span class="axis-tag axis-x">X</span>
+      <input id="cam-x" type="range" min="-80" max="80" step="0.5" value="22" />
+      <span id="val-x" class="control-val">22.0</span>
+    </div>
+    <div class="xyz-row">
+      <span class="axis-tag axis-y">Y</span>
+      <input id="cam-y" type="range" min="-80" max="80" step="0.5" value="19" />
+      <span id="val-y" class="control-val">19.0</span>
+    </div>
+    <div class="xyz-row">
+      <span class="axis-tag axis-z">Z</span>
+      <input id="cam-z" type="range" min="-80" max="80" step="0.5" value="30" />
+      <span id="val-z" class="control-val">30.0</span>
+    </div>
+
+    <div class="section-label">Black Hole &amp; Physics</div>
+    <div class="control-group">
+      <div class="control-top">
+        <span>Black Hole Mass</span>
+        <span id="val-mass" class="control-val">190</span>
+      </div>
+      <input id="mass" type="range" min="15" max="600" step="5" value="190" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-top">
+        <span>Active Stars</span>
+        <span id="val-count" class="control-val">131,072</span>
+      </div>
+      <input id="count" type="range" min="16384" max="262144" step="16384" value="131072" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-top">
+        <span>Time Step (dt)</span>
+        <span id="val-dt" class="control-val">0.012</span>
+      </div>
+      <input id="dt" type="range" min="0.001" max="0.030" step="0.001" value="0.012" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-top">
+        <span>Trail Persistence</span>
+        <span id="val-trail" class="control-val">0.90</span>
+      </div>
+      <input id="trail" type="range" min="0.50" max="0.98" step="0.01" value="0.90" />
+    </div>
+
+    <div class="btn-row">
+      <button id="btn-reset">Reset Galaxy (R)</button>
+      <button id="btn-binary">Binary Merger</button>
+      <button id="btn-cam-reset">Reset Camera</button>
+      <button id="btn-fs">Fullscreen (F)</button>
+    </div>
+  </div>
+
+  <script>
+    (async function () {
+      const canvas = document.getElementById("gpu-canvas");
+      const hud = document.getElementById("hud");
+      const badge = document.getElementById("backend-badge");
+
+      // --- Auto-Hide HUD Logic ---
+      let hideTimer = null;
+      let isInteractingWithUI = false;
+
+      function wakeHUD() {
+        hud.classList.remove("hidden");
+        clearTimeout(hideTimer);
+        if (!isInteractingWithUI) {
+          hideTimer = setTimeout(() => {
+            hud.classList.add("hidden");
+          }, 2400);
+        }
+      }
+
+      window.addEventListener("mousemove", wakeHUD, { passive: true });
+      window.addEventListener("touchstart", wakeHUD, { passive: true });
+      hud.addEventListener("mouseenter", () => {
+        isInteractingWithUI = true;
+        clearTimeout(hideTimer);
+      });
+      hud.addEventListener("mouseleave", () => {
+        isInteractingWithUI = false;
+        wakeHUD();
+      });
+      wakeHUD();
+
+      // --- Automatic Fullscreen Management ---
+      let autoFsAttempted = false;
+      function requestTrueFullscreen() {
+        const el = document.documentElement;
+        if (!document.fullscreenElement && el.requestFullscreen) {
+          el.requestFullscreen().catch(() => {});
+        }
+      }
+
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          requestTrueFullscreen();
+        } else if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+
+      requestTrueFullscreen();
+      window.addEventListener("pointerdown", () => {
+        if (!autoFsAttempted) {
+          autoFsAttempted = true;
+          requestTrueFullscreen();
+        }
+      }, { once: true });
+
+      document.getElementById("btn-fs").addEventListener("click", toggleFullscreen);
+
+      // --- Simulation & Camera State ---
+      const MAX_PARTICLES = 262144;
+      const state = {
+        camX: 22.0,
+        camY: 19.0,
+        camZ: 30.0,
+        mass: 190.0,
+        activeCount: 131072,
+        dt: 0.012,
+        trail: 0.90,
+        binaryMode: false,
+        time: 0.0
+      };
+
+      const camXSlider = document.getElementById("cam-x");
+      const camYSlider = document.getElementById("cam-y");
+      const camZSlider = document.getElementById("cam-z");
+      const valX = document.getElementById("val-x");
+      const valY = document.getElementById("val-y");
+      const valZ = document.getElementById("val-z");
+
+      function syncCameraSliders() {
+        camXSlider.value = Math.max(-80, Math.min(80, state.camX));
+        camYSlider.value = Math.max(-80, Math.min(80, state.camY));
+        camZSlider.value = Math.max(-80, Math.min(80, state.camZ));
+        valX.textContent = state.camX.toFixed(1);
+        valY.textContent = state.camY.toFixed(1);
+        valZ.textContent = state.camZ.toFixed(1);
+      }
+
+      const bindSlider = (id, valId, key, fmt = (v) => v) => {
+        const el = document.getElementById(id);
+        const out = document.getElementById(valId);
+        el.addEventListener("input", () => {
+          state[key] = parseFloat(el.value);
+          out.textContent = fmt(state[key]);
+        });
+      };
+
+      bindSlider("cam-x", "val-x", "camX", (v) => v.toFixed(1));
+      bindSlider("cam-y", "val-y", "camY", (v) => v.toFixed(1));
+      bindSlider("cam-z", "val-z", "camZ", (v) => v.toFixed(1));
+      bindSlider("mass", "val-mass", "mass", (v) => v.toFixed(0));
+      bindSlider("count", "val-count", "activeCount", (v) => Math.round(v).toLocaleString());
+      bindSlider("dt", "val-dt", "dt", (v) => v.toFixed(3));
+      bindSlider("trail", "val-trail", "trail", (v) => v.toFixed(2));
+
+      document.getElementById("btn-cam-reset").addEventListener("click", () => {
+        state.camX = 22.0;
+        state.camY = 19.0;
+        state.camZ = 30.0;
+        syncCameraSliders();
+      });
+
+      document.getElementById("btn-binary").addEventListener("click", (e) => {
+        state.binaryMode = !state.binaryMode;
+        e.target.textContent = state.binaryMode ? "Single BH" : "Binary Merger";
+      });
+
+      // --- Mouse Orbit & Zoom (Directly updates Camera X, Y, Z) ---
+      let dragging = false;
+      let lastX = 0, lastY = 0;
+
+      canvas.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+
+      window.addEventListener("pointerup", () => { dragging = false; });
+
+      window.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+
+        const r = Math.hypot(state.camX, state.camY, state.camZ) || 1.0;
+        let yaw = Math.atan2(state.camX, state.camZ);
+        let pitch = Math.asin(Math.max(-0.99, Math.min(0.99, state.camY / r)));
+
+        yaw -= dx * 0.0055;
+        pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * 0.0055));
+
+        state.camX = r * Math.cos(pitch) * Math.sin(yaw);
+        state.camY = r * Math.sin(pitch);
+        state.camZ = r * Math.cos(pitch) * Math.cos(yaw);
+        syncCameraSliders();
+      });
+
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const factor = 1 + e.deltaY * 0.001;
+        const r = Math.hypot(state.camX, state.camY, state.camZ) || 1.0;
+        const newR = Math.max(5.0, Math.min(135.0, r * factor));
+        const scale = newR / r;
+        state.camX *= scale;
+        state.camY *= scale;
+        state.camZ *= scale;
+        syncCameraSliders();
+      }, { passive: false });
+
+      let resetCallback = () => {};
+      window.addEventListener("keydown", (e) => {
+        if (e.key.toLowerCase() === "f") toggleFullscreen();
+        if (e.key.toLowerCase() === "r") resetCallback();
+      });
+      document.getElementById("btn-reset").addEventListener("click", () => resetCallback());
+
+      // --- Initial Spiral Galaxy Data ---
+      function generateInitialGalaxyData(count) {
+        const data = new Float32Array(count * 8);
+        const G = 190.0;
+        for (let i = 0; i < count; i++) {
+          const arm = i % 3;
+          const r = 1.4 + Math.pow(Math.random(), 1.6) * 22.0;
+          const baseAngle = (arm * (Math.PI * 2)) / 3 + r * 0.32 + (Math.random() - 0.5) * 0.45;
+          const thickness = (Math.random() - 0.5) * (1.2 / (1.0 + r * 0.15));
+
+          const x = Math.cos(baseAngle) * r;
+          const y = thickness;
+          const z = Math.sin(baseAngle) * r;
+
+          const vMag = Math.sqrt(G / Math.sqrt(r * r + 0.6));
+          const vx = -Math.sin(baseAngle) * vMag + (Math.random() - 0.5) * 0.18;
+          const vy = (Math.random() - 0.5) * 0.08;
+          const vz = Math.cos(baseAngle) * vMag + (Math.random() - 0.5) * 0.18;
+
+          const offset = i * 8;
+          data[offset + 0] = x;
+          data[offset + 1] = y;
+          data[offset + 2] = z;
+          data[offset + 3] = 1.0;
+          data[offset + 4] = vx;
+          data[offset + 5] = vy;
+          data[offset + 6] = vz;
+          data[offset + 7] = vMag;
+        }
+        return data;
+      }
+
+      // --- Build View-Projection Matrix from Camera X, Y, Z ---
+      function buildViewProj(aspect) {
+        const cx = state.camX;
+        const cy = state.camY;
+        const cz = state.camZ;
+
+        const zLen = Math.hypot(cx, cy, cz) || 1;
+        const fzX = cx / zLen, fzY = cy / zLen, fzZ = cz / zLen;
+
+        // World up = (0, 1, 0), fallback if directly overhead
+        let upX = 0, upY = 1, upZ = 0;
+        if (Math.abs(fzY) > 0.995) {
+          upX = 0; upY = 0; upZ = -1;
+        }
+
+        let xx = upY * fzZ - upZ * fzY;
+        let xy = upZ * fzX - upX * fzZ;
+        let xz = upX * fzY - upY * fzX;
+        const xLen = Math.hypot(xx, xy, xz) || 1;
+        xx /= xLen; xy /= xLen; xz /= xLen;
+
+        const yx = fzY * xz - fzZ * xy;
+        const yy = fzZ * xx - fzX * xz;
+        const yz = fzX * xy - fzY * xx;
+
+        const view = new Float32Array([
+          xx, yx, fzX, 0,
+          xy, yy, fzY, 0,
+          xz, yz, fzZ, 0,
+          -(xx * cx + xy * cy + xz * cz),
+          -(yx * cx + yy * cy + yz * cz),
+          -(fzX * cx + fzY * cy + fzZ * cz),
+          1
+        ]);
+
+        const fov = Math.PI / 3.2;
+        const f = 1.0 / Math.tan(fov / 2);
+        const near = 0.2, far = 450.0;
+        const nf = 1 / (near - far);
+
+        const proj = new Float32Array([
+          f / aspect, 0, 0, 0,
+          0, f, 0, 0,
+          0, 0, far * nf, -1,
+          0, 0, near * far * nf, 0
+        ]);
+
+        const vp = new Float32Array(16);
+        for (let col = 0; col < 4; col++) {
+          for (let row = 0; row < 4; row++) {
+            vp[col * 4 + row] =
+              proj[0 * 4 + row] * view[col * 4 + 0] +
+              proj[1 * 4 + row] * view[col * 4 + 1] +
+              proj[2 * 4 + row] * view[col * 4 + 2] +
+              proj[3 * 4 + row] * view[col * 4 + 3];
+          }
+        }
+        return vp;
+      }
+
+      // =========================================================
+      // WEBGPU COMPUTE & RENDER PIPELINE
+      // =========================================================
+      let webgpuStarted = false;
+      if (navigator.gpu) {
+        try {
+          const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+          if (adapter) {
+            const device = await adapter.requestDevice();
+            const context = canvas.getContext("webgpu");
+            const format = navigator.gpu.getPreferredCanvasFormat();
+
+            function resizeWebGPU() {
+              const dpr = Math.min(window.devicePixelRatio || 1, 2);
+              canvas.width = Math.floor(window.innerWidth * dpr);
+              canvas.height = Math.floor(window.innerHeight * dpr);
+              context.configure({
+                device,
+                format,
+                alphaMode: "opaque"
+              });
+            }
+            window.addEventListener("resize", resizeWebGPU);
+            resizeWebGPU();
+
+            const particleBufferSize = MAX_PARTICLES * 8 * 4;
+            const particleBuffer = device.createBuffer({
+              size: particleBufferSize,
+              usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+            });
+
+            resetCallback = () => {
+              const data = generateInitialGalaxyData(MAX_PARTICLES);
+              device.queue.writeBuffer(particleBuffer, 0, data);
+            };
+            resetCallback();
+
+            const simUniformBuffer = device.createBuffer({
+              size: 64,
+              usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+            });
+
+            const renderUniformBuffer = device.createBuffer({
+              size: 80,
+              usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+            });
+
+            const fadeUniformBuffer = device.createBuffer({
+              size: 16,
+              usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+            });
+
+            const computeShader = device.createShaderModule({
+              code: `
+                struct Particle {
+                  pos : vec4<f32>,
+                  vel : vec4<f32>,
+                };
+
+                struct SimParams {
+                  bh1 : vec4<f32>,
+                  bh2 : vec4<f32>,
+                  dt  : f32,
+                  activeCount : u32,
+                  pad1 : f32,
+                  pad2 : f32,
+                };
+
+                @group(0) @binding(0) var<storage, read_write> particles : array<Particle>;
+                @group(0) @binding(1) var<uniform> params : SimParams;
+
+                @compute @workgroup_size(256)
+                fn main(@builtin(global_invocation_id) id : vec3<u32>) {
+                  let idx = id.x;
+                  if (idx >= params.activeCount) {
+                    return;
+                  }
+
+                  var p = particles[idx];
+                  let pos = p.pos.xyz;
+                  var vel = p.vel.xyz;
+
+                  let d1 = params.bh1.xyz - pos;
+                  let distSq1 = dot(d1, d1) + 0.45;
+                  let invDist1 = inverseSqrt(distSq1);
+                  let invDist3_1 = invDist1 * invDist1 * invDist1;
+                  var acc = d1 * (params.bh1.w * invDist3_1);
+
+                  if (params.bh2.w > 0.01) {
+                    let d2 = params.bh2.xyz - pos;
+                    let distSq2 = dot(d2, d2) + 0.45;
+                    let invDist2 = inverseSqrt(distSq2);
+                    let invDist3_2 = invDist2 * invDist2 * invDist2;
+                    acc += d2 * (params.bh2.w * invDist3_2);
+                  }
+
+                  vel += acc * params.dt;
+                  vel *= 0.99985;
+                  let newPos = pos + vel * params.dt;
+
+                  p.pos = vec4<f32>(newPos, 1.0);
+                  p.vel = vec4<f32>(vel, length(vel));
+                  particles[idx] = p;
+                }
+              `
+            });
+
+            const renderShader = device.createShaderModule({
+              code: `
+                struct RenderParams {
+                  vp : mat4x4<f32>,
+                  bhPos : vec4<f32>,
+                };
+
+                @group(0) @binding(0) var<uniform> rParams : RenderParams;
+
+                struct VSOut {
+                  @builtin(position) position : vec4<f32>,
+                  @location(0) color : vec3<f32>,
+                };
+
+                @vertex
+                fn vsMain(@location(0) pos : vec4<f32>, @location(1) vel : vec4<f32>) -> VSOut {
+                  var out : VSOut;
+                  out.position = rParams.vp * vec4<f32>(pos.xyz, 1.0);
+
+                  let speed = clamp(vel.w * 0.14, 0.0, 1.0);
+                  let dist = length(pos.xyz - rParams.bhPos.xyz);
+                  let coreHeat = clamp(1.0 - dist * 0.055, 0.0, 1.0);
+
+                  let outerCol = vec3<f32>(0.15, 0.45, 1.00);
+                  let midCol   = vec3<f32>(0.30, 0.90, 1.00);
+                  let hotCol   = vec3<f32>(1.00, 0.85, 0.48);
+
+                  var col = mix(outerCol, midCol, speed);
+                  col = mix(col, hotCol, coreHeat * coreHeat);
+                  out.color = col;
+                  return out;
+                }
+
+                @fragment
+                fn fsMain(@location(0) color : vec3<f32>) -> @location(0) vec4<f32> {
+                  return vec4<f32>(color * 0.42, 1.0);
+                }
+              `
+            });
+
+            // Glowing Black Hole Singularity Core Shader
+            const bhCoreShader = device.createShaderModule({
+              code: `
+                struct RenderParams {
+                  vp : mat4x4<f32>,
+                  bhPos : vec4<f32>,
+                };
+                @group(0) @binding(0) var<uniform> rParams : RenderParams;
+
+                struct CoreOut {
+                  @builtin(position) pos : vec4<f32>,
+                  @location(0) uv : vec2<f32>,
+                };
+
+                @vertex
+                fn vsCore(@builtin(vertex_index) idx : u32) -> CoreOut {
+                  var corners = array<vec2<f32>, 6>(
+                    vec2<f32>(-1.0, -1.0), vec2<f32>( 1.0, -1.0), vec2<f32>(-1.0,  1.0),
+                    vec2<f32>(-1.0,  1.0), vec2<f32>( 1.0, -1.0), vec2<f32>( 1.0,  1.0)
+                  );
+                  let c = corners[idx];
+                  let centerClip = rParams.vp * vec4<f32>(rParams.bhPos.xyz, 1.0);
+                  var out : CoreOut;
+                  out.pos = centerClip + vec4<f32>(c.x * 0.14, c.y * 0.22, 0.0, 0.0);
+                  out.uv = c;
+                  return out;
+                }
+
+                @fragment
+                fn fsCore(@location(0) uv : vec2<f32>) -> @location(0) vec4<f32> {
+                  let r = length(uv);
+                  if (r > 1.0) { discard; }
+                  // Dark event horizon center with glowing amber-white photon ring
+                  let horizon = smoothstep(0.28, 0.36, r);
+                  let ring = exp(-pow((r - 0.38) * 7.5, 2.0));
+                  let halo = pow(max(0.0, 1.0 - r), 2.5) * 0.45;
+                  let col = vec3<f32>(1.0, 0.72, 0.28) * (ring * 1.4 + halo) * horizon;
+                  return vec4<f32>(col, 1.0);
+                }
+              `
+            });
+
+            const fadeShader = device.createShaderModule({
+              code: `
+                struct FadeUniform {
+                  alpha : f32,
+                };
+                @group(0) @binding(0) var<uniform> fUni : FadeUniform;
+
+                @vertex
+                fn vsFade(@builtin(vertex_index) idx : u32) -> @builtin(position) vec4<f32> {
+                  var pos = array<vec2<f32>, 3>(
+                    vec2<f32>(-1.0, -1.0),
+                    vec2<f32>( 3.0, -1.0),
+                    vec2<f32>(-1.0,  3.0)
+                  );
+                  return vec4<f32>(pos[idx], 0.0, 1.0);
+                }
+
+                @fragment
+                fn fsFade() -> @location(0) vec4<f32> {
+                  return vec4<f32>(0.008, 0.012, 0.032, fUni.alpha);
+                }
+              `
+            });
+
+            const computePipeline = device.createComputePipeline({
+              layout: "auto",
+              compute: { module: computeShader, entryPoint: "main" }
+            });
+
+            const computeBindGroup = device.createBindGroup({
+              layout: computePipeline.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: { buffer: particleBuffer } },
+                { binding: 1, resource: { buffer: simUniformBuffer } }
+              ]
+            });
+
+            const renderPipeline = device.createRenderPipeline({
+              layout: "auto",
+              vertex: {
+                module: renderShader,
+                entryPoint: "vsMain",
+                buffers: [{
+                  arrayStride: 32,
+                  attributes: [
+                    { shaderLocation: 0, offset: 0, format: "float32x4" },
+                    { shaderLocation: 1, offset: 16, format: "float32x4" }
+                  ]
+                }]
+              },
+              fragment: {
+                module: renderShader,
+                entryPoint: "fsMain",
+                targets: [{
+                  format,
+                  blend: {
+                    color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+                    alpha: { srcFactor: "one", dstFactor: "one", operation: "add" }
+                  }
+                }]
+              },
+              primitive: { topology: "point-list" }
+            });
+
+            const renderBindGroup = device.createBindGroup({
+              layout: renderPipeline.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: { buffer: renderUniformBuffer } }
+              ]
+            });
+
+            const bhCorePipeline = device.createRenderPipeline({
+              layout: "auto",
+              vertex: { module: bhCoreShader, entryPoint: "vsCore" },
+              fragment: {
+                module: bhCoreShader,
+                entryPoint: "fsCore",
+                targets: [{
+                  format,
+                  blend: {
+                    color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+                    alpha: { srcFactor: "one", dstFactor: "one", operation: "add" }
+                  }
+                }]
+              },
+              primitive: { topology: "triangle-list" }
+            });
+
+            const bhCoreBindGroup = device.createBindGroup({
+              layout: bhCorePipeline.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: { buffer: renderUniformBuffer } }
+              ]
+            });
+
+            const fadePipeline = device.createRenderPipeline({
+              layout: "auto",
+              vertex: { module: fadeShader, entryPoint: "vsFade" },
+              fragment: {
+                module: fadeShader,
+                entryPoint: "fsFade",
+                targets: [{
+                  format,
+                  blend: {
+                    color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
+                    alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" }
+                  }
+                }]
+              },
+              primitive: { topology: "triangle-list" }
+            });
+
+            const fadeBindGroup = device.createBindGroup({
+              layout: fadePipeline.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: { buffer: fadeUniformBuffer } }
+              ]
+            });
+
+            const simData = new ArrayBuffer(64);
+            const simFloat = new Float32Array(simData);
+            const simUint = new Uint32Array(simData);
+            const renderData = new Float32Array(20);
+            const fadeData = new Float32Array(4);
+
+            badge.textContent = "WEBGPU COMPUTE";
+            webgpuStarted = true;
+
+            function frameWebGPU() {
+              state.time += state.dt;
+
+              let bh2X = 0, bh2Y = 0, bh2Z = 0, bh2Mass = 0;
+              if (state.binaryMode) {
+                const orbitR = 9.0;
+                bh2X = Math.cos(state.time * 1.4) * orbitR;
+                bh2Y = Math.sin(state.time * 0.7) * 2.5;
+                bh2Z = Math.sin(state.time * 1.4) * orbitR;
+                bh2Mass = state.mass * 0.65;
+              }
+
+              simFloat[0] = 0.0;
+              simFloat[1] = 0.0;
+              simFloat[2] = 0.0;
+              simFloat[3] = state.mass;
+              simFloat[4] = bh2X;
+              simFloat[5] = bh2Y;
+              simFloat[6] = bh2Z;
+              simFloat[7] = bh2Mass;
+              simFloat[8] = state.dt;
+              simUint[9] = state.activeCount;
+              device.queue.writeBuffer(simUniformBuffer, 0, simData);
+
+              const vp = buildViewProj(canvas.width / canvas.height);
+              renderData.set(vp, 0);
+              renderData[16] = 0.0;
+              renderData[17] = 0.0;
+              renderData[18] = 0.0;
+              renderData[19] = 1.0;
+              device.queue.writeBuffer(renderUniformBuffer, 0, renderData);
+
+              fadeData[0] = 1.0 - state.trail;
+              device.queue.writeBuffer(fadeUniformBuffer, 0, fadeData);
+
+              const encoder = device.createCommandEncoder();
+
+              const computePass = encoder.beginComputePass();
+              computePass.setPipeline(computePipeline);
+              computePass.setBindGroup(0, computeBindGroup);
+              computePass.dispatchWorkgroups(Math.ceil(state.activeCount / 256));
+              computePass.end();
+
+              const textureView = context.getCurrentTexture().createView();
+              const renderPass = encoder.beginRenderPass({
+                colorAttachments: [{
+                  view: textureView,
+                  loadOp: "load",
+                  storeOp: "store"
+                }]
+              });
+
+              renderPass.setPipeline(fadePipeline);
+              renderPass.setBindGroup(0, fadeBindGroup);
+              renderPass.draw(3);
+
+              renderPass.setPipeline(renderPipeline);
+              renderPass.setBindGroup(0, renderBindGroup);
+              renderPass.setVertexBuffer(0, particleBuffer);
+              renderPass.draw(state.activeCount);
+
+              renderPass.setPipeline(bhCorePipeline);
+              renderPass.setBindGroup(0, bhCoreBindGroup);
+              renderPass.draw(6);
+
+              renderPass.end();
+
+              device.queue.submit([encoder.finish()]);
+              requestAnimationFrame(frameWebGPU);
+            }
+
+            requestAnimationFrame(frameWebGPU);
+          }
+        } catch (err) {
+          console.warn("WebGPU init failed, falling back to WebGL2:", err);
+        }
+      }
+
+      // =========================================================
+      // AUTOMATIC WEBGL2 FALLBACK
+      // =========================================================
+      if (!webgpuStarted) {
+        badge.textContent = "WEBGL2 MODE";
+        const gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true });
+        if (!gl) {
+          badge.textContent = "NO GPU";
+          return;
+        }
+
+        function resizeGL() {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.floor(window.innerWidth * dpr);
+          canvas.height = Math.floor(window.innerHeight * dpr);
+          gl.viewport(0, 0, canvas.width, canvas.height);
+        }
+        window.addEventListener("resize", resizeGL);
+        resizeGL();
+
+        const count = 65536;
+        let data = generateInitialGalaxyData(count);
+        const posArr = new Float32Array(count * 3);
+
+        resetCallback = () => {
+          data = generateInitialGalaxyData(count);
+        };
+
+        const vs = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vs, `#version 300 es
+          in vec3 aPos;
+          uniform mat4 uVP;
+          out vec3 vCol;
+          void main() {
+            gl_Position = uVP * vec4(aPos, 1.0);
+            gl_PointSize = 1.6;
+            float d = length(aPos);
+            float heat = clamp(1.0 - d * 0.055, 0.0, 1.0);
+            vCol = mix(vec3(0.18, 0.55, 1.0), vec3(1.0, 0.85, 0.45), heat * heat);
+          }
+        `);
+        gl.compileShader(vs);
+
+        const fs = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fs, `#version 300 es
+          precision mediump float;
+          in vec3 vCol;
+          out vec4 fragColor;
+          void main() {
+            fragColor = vec4(vCol * 0.45, 1.0);
+          }
+        `);
+        gl.compileShader(fs);
+
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        gl.useProgram(prog);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, posArr.byteLength, gl.DYNAMIC_DRAW);
+        const loc = gl.getAttribLocation(prog, "aPos");
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+
+        const uVP = gl.getUniformLocation(prog, "uVP");
+
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+
+        function frameGL() {
+          const active = Math.min(state.activeCount, count);
+          const dt = state.dt;
+          const mass = state.mass;
+
+          for (let i = 0; i < active; i++) {
+            const o = i * 8;
+            let px = data[o], py = data[o + 1], pz = data[o + 2];
+            let vx = data[o + 4], vy = data[o + 5], vz = data[o + 6];
+
+            const dx = -px, dy = -py, dz = -pz;
+            const d2 = dx * dx + dy * dy + dz * dz + 0.45;
+            const invD = 1.0 / Math.sqrt(d2);
+            const f = mass * invD * invD * invD;
+
+            vx = (vx + dx * f * dt) * 0.99985;
+            vy = (vy + dy * f * dt) * 0.99985;
+            vz = (vz + dz * f * dt) * 0.99985;
+
+            px += vx * dt;
+            py += vy * dt;
+            pz += vz * dt;
+
+            data[o] = px; data[o + 1] = py; data[o + 2] = pz;
+            data[o + 4] = vx; data[o + 5] = vy; data[o + 6] = vz;
+
+            const p3 = i * 3;
+            posArr[p3] = px; posArr[p3 + 1] = py; posArr[p3 + 2] = pz;
+          }
+
+          gl.clearColor(0.01, 0.015, 0.035, 1.0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+
+          gl.uniformMatrix4fv(uVP, false, buildViewProj(canvas.width / canvas.height));
+
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, posArr.subarray(0, active * 3));
+          gl.drawArrays(gl.POINTS, 0, active);
+          requestAnimationFrame(frameGL);
+        }
+
+        requestAnimationFrame(frameGL);
+      }
+    })();
+  </script>
+</body>
+</html>
