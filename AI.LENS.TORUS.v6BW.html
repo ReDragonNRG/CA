@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI.LENS.TORUS // Monochrome 4D Core</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      overflow: hidden;
+      background-color: #000000;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #f8fafc;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    .controls {
+      position: absolute;
+      bottom: 24px;
+      right: 28px;
+      background: rgba(10, 10, 10, 0.82);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 16px;
+      padding: 18px 20px;
+      width: 286px;
+      z-index: 10;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85);
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1), transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .controls.hidden {
+      opacity: 0;
+      transform: translateY(14px);
+      pointer-events: none;
+    }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .preset-btn {
+      background: rgba(28, 28, 28, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #d4d4d8;
+      font-size: 0.66rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 7px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .preset-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.55);
+      color: #ffffff;
+    }
+    .preset-btn.active {
+      background: rgba(255, 255, 255, 0.24);
+      border-color: #ffffff;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
+    }
+    .control-group {
+      margin-bottom: 12px;
+    }
+    .control-group:last-child {
+      margin-bottom: 0;
+    }
+    .control-group label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #d4d4d8;
+      margin-bottom: 5px;
+    }
+    .control-group label span {
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #ffffff;
+      cursor: pointer;
+    }
+    .divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.16);
+      margin: 13px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="controls" id="controls-panel">
+    <div class="presets">
+      <button class="preset-btn active" id="btn-solomon">Solomon's Seal</button>
+      <button class="preset-btn" id="btn-trefoil">Trefoil (2,3)</button>
+      <button class="preset-btn" id="btn-cinquefoil">Cinquefoil (2,5)</button>
+      <button class="preset-btn" id="btn-hopf">4D Hopf Star</button>
+    </div>
+
+    <div class="control-group">
+      <label>P-Winding (Hole) <span id="p-val">2</span></label>
+      <input type="range" id="param-p" min="1" max="9" step="1" value="2" />
+    </div>
+    <div class="control-group">
+      <label>Q-Winding (Ring) <span id="q-val">4</span></label>
+      <input type="range" id="param-q" min="1" max="11" step="1" value="4" />
+    </div>
+    <div class="control-group">
+      <label>4D Hyper-Rotation (XW) <span id="w4d-val">0.7x</span></label>
+      <input type="range" id="param-w4d" min="0" max="2.5" step="0.1" value="0.7" />
+    </div>
+    <div class="control-group">
+      <label>4D Stereo Depth (W) <span id="depth4d-val">1.05</span></label>
+      <input type="range" id="param-depth4d" min="0" max="1.8" step="0.05" value="1.05" />
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="control-group">
+      <label>Core Camera Depth <span id="zoom-val">3.00x</span></label>
+      <input type="range" id="zoom-slider" min="0.45" max="8.0" step="0.05" value="3.0" />
+    </div>
+    <div class="control-group">
+      <label>Pulse Velocity <span id="speed-val">1.0x</span></label>
+      <input type="range" id="speed" min="0" max="3" step="0.1" value="1.0" />
+    </div>
+    <div class="control-group">
+      <label>Glow Intensity <span id="glow-val">1.35</span></label>
+      <input type="range" id="glow" min="0.2" max="2.5" step="0.1" value="1.35" />
+    </div>
+  </div>
+
+  <canvas id="scene"></canvas>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+    const controlsPanel = document.getElementById('controls-panel');
+
+    let width = canvas.width = window.innerWidth;
+    let height = canvas.height = window.innerHeight;
+
+    // Auto-Hide Controls Logic
+    let hideTimeout = null;
+    let isHoveringControls = false;
+
+    function showControls() {
+      controlsPanel.classList.remove('hidden');
+      clearTimeout(hideTimeout);
+      if (!isHoveringControls) {
+        hideTimeout = setTimeout(() => {
+          controlsPanel.classList.add('hidden');
+        }, 2800);
+      }
+    }
+
+    controlsPanel.addEventListener('mouseenter', () => {
+      isHoveringControls = true;
+      clearTimeout(hideTimeout);
+      controlsPanel.classList.remove('hidden');
+    });
+
+    controlsPanel.addEventListener('mouseleave', () => {
+      isHoveringControls = false;
+      showControls();
+    });
+
+    window.addEventListener('mousemove', showControls);
+    window.addEventListener('mousedown', showControls);
+    window.addEventListener('touchstart', showControls, { passive: true });
+    showControls();
+
+    // Interactive State & Math Parameters (Starts zoomed deep inside the structure)
+    let rotX = 0.42;
+    let rotY = 0.0;
+    let targetRotX = 0.42;
+    let targetRotY = 0.0;
+    let zoom = 3.0;
+    let targetZoom = 3.0;
+    let isDragging = false;
+    let isPaused = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+
+    let paramP = 2;
+    let paramQ = 4;
+    let rot4DSpeed = 0.7;
+    let stereo4DDepth = 1.05;
+
+    let speedMultiplier = 1.0;
+    let glowIntensity = 1.35;
+
+    function gcd(a, b) {
+      while (b !== 0) {
+        const temp = b;
+        b = a % b;
+        a = temp;
+      }
+      return a;
+    }
+
+    // Preset Buttons Logic
+    const presetButtons = {
+      solomon: document.getElementById('btn-solomon'),
+      trefoil: document.getElementById('btn-trefoil'),
+      cinquefoil: document.getElementById('btn-cinquefoil'),
+      hopf: document.getElementById('btn-hopf')
+    };
+
+    function setActivePreset(key) {
+      Object.values(presetButtons).forEach(btn => btn.classList.remove('active'));
+      if (key && presetButtons[key]) {
+        presetButtons[key].classList.add('active');
+      }
+    }
+
+    function applyParameters(p, q, w4d, depth4d, presetKey) {
+      paramP = p;
+      paramQ = q;
+      rot4DSpeed = w4d;
+      stereo4DDepth = depth4d;
+
+      document.getElementById('param-p').value = p;
+      document.getElementById('p-val').textContent = p;
+
+      document.getElementById('param-q').value = q;
+      document.getElementById('q-val').textContent = q;
+
+      document.getElementById('param-w4d').value = w4d;
+      document.getElementById('w4d-val').textContent = `${w4d.toFixed(1)}x`;
+
+      document.getElementById('param-depth4d').value = depth4d;
+      document.getElementById('depth4d-val').textContent = depth4d.toFixed(2);
+
+      setActivePreset(presetKey);
+    }
+
+    presetButtons.solomon.addEventListener('click', () => {
+      applyParameters(2, 4, 0.7, 1.05, 'solomon');
+    });
+
+    presetButtons.trefoil.addEventListener('click', () => {
+      applyParameters(2, 3, 0.6, 1.0, 'trefoil');
+    });
+
+    presetButtons.cinquefoil.addEventListener('click', () => {
+      applyParameters(2, 5, 0.8, 1.1, 'cinquefoil');
+    });
+
+    presetButtons.hopf.addEventListener('click', () => {
+      applyParameters(3, 6, 0.9, 1.2, 'hopf');
+    });
+
+    // Manual Slider Bindings
+    document.getElementById('param-p').addEventListener('input', (e) => {
+      paramP = parseInt(e.target.value, 10);
+      document.getElementById('p-val').textContent = paramP;
+      setActivePreset(null);
+    });
+
+    document.getElementById('param-q').addEventListener('input', (e) => {
+      paramQ = parseInt(e.target.value, 10);
+      document.getElementById('q-val').textContent = paramQ;
+      setActivePreset(null);
+    });
+
+    document.getElementById('param-w4d').addEventListener('input', (e) => {
+      rot4DSpeed = parseFloat(e.target.value);
+      document.getElementById('w4d-val').textContent = `${rot4DSpeed.toFixed(1)}x`;
+      setActivePreset(null);
+    });
+
+    document.getElementById('param-depth4d').addEventListener('input', (e) => {
+      stereo4DDepth = parseFloat(e.target.value);
+      document.getElementById('depth4d-val').textContent = stereo4DDepth.toFixed(2);
+      setActivePreset(null);
+    });
+
+    const zoomSlider = document.getElementById('zoom-slider');
+    const zoomVal = document.getElementById('zoom-val');
+
+    function updateZoomUI(val) {
+      zoomSlider.value = val.toFixed(2);
+      zoomVal.textContent = `${val.toFixed(2)}x`;
+    }
+
+    zoomSlider.addEventListener('input', (e) => {
+      targetZoom = parseFloat(e.target.value);
+      zoomVal.textContent = `${targetZoom.toFixed(2)}x`;
+    });
+
+    document.getElementById('speed').addEventListener('input', (e) => {
+      speedMultiplier = parseFloat(e.target.value);
+      document.getElementById('speed-val').textContent = `${speedMultiplier.toFixed(1)}x`;
+    });
+
+    document.getElementById('glow').addEventListener('input', (e) => {
+      glowIntensity = parseFloat(e.target.value);
+      document.getElementById('glow-val').textContent = glowIntensity.toFixed(1);
+    });
+
+    // Double-Click to Toggle Animation
+    canvas.addEventListener('dblclick', () => {
+      isPaused = !isPaused;
+    });
+
+    // Mouse / Wheel Interaction
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDragging = false;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastMouseX;
+      const dy = e.clientY - lastMouseY;
+      targetRotY += dx * 0.007;
+      targetRotX += dy * 0.007;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      // Proportional zoom step so deep interior travel feels smooth
+      const step = targetZoom * 0.0012 * e.deltaY;
+      targetZoom -= step;
+      targetZoom = Math.max(0.45, Math.min(8.0, targetZoom));
+      updateZoomUI(targetZoom);
+    }, { passive: false });
+
+    window.addEventListener('resize', () => {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    });
+
+    // 4D Clifford Torus Link / Knot Parametric Embedding on S^3
+    function get4DTorusLinkPoint(t, p, q, componentOffset, thetaXW, thetaYW, depth4D, scale) {
+      const r1 = 0.72;
+      const r2 = 0.72;
+      const phase = componentOffset;
+
+      let x = r1 * Math.cos(p * t);
+      let y = r1 * Math.sin(p * t);
+      let z = r2 * Math.cos(q * t + phase);
+      let w = r2 * Math.sin(q * t + phase);
+
+      // 4D Rotation in XW Plane
+      const cosXW = Math.cos(thetaXW);
+      const sinXW = Math.sin(thetaXW);
+      const x1 = x * cosXW - w * sinXW;
+      const w1 = x * sinXW + w * cosXW;
+
+      // 4D Rotation in YW Plane
+      const cosYW = Math.cos(thetaYW);
+      const sinYW = Math.sin(thetaYW);
+      const y1 = y * cosYW - w1 * sinYW;
+      const w2 = y * sinYW + w1 * cosYW;
+
+      // Stereographic Projection from R^4 to R^3
+      const stereoDenom = Math.max(0.38, 1.65 - w2 * depth4D);
+      const projFactor = (1.15 / stereoDenom) * scale;
+
+      return {
+        x: x1 * projFactor,
+        y: y1 * projFactor,
+        z: z * projFactor,
+        w: w2
+      };
+    }
+
+    // Generate Monochrome Toroidal Particle Field
+    const particleCount = 1100;
+    const particles = [];
+    for (let i = 0; i < particleCount; i++) {
+      const u = Math.random() * Math.PI * 2;
+      const v = Math.random() * Math.PI * 2;
+      const R = 195 + (Math.random() - 0.5) * 90;
+      const r = 35 + Math.random() * 65;
+      particles.push({
+        u,
+        v,
+        R,
+        r,
+        speed: (0.2 + Math.random() * 0.5) * (Math.random() < 0.5 ? 1 : -1),
+        size: 0.7 + Math.random() * 1.8,
+        brightness: 70 + Math.random() * 30
+      });
+    }
+
+    // 3D to 2D True Interior-Capable Perspective Projection
+    // Moving zoom pushes the camera physically into the center of the 3D volume (cameraZ goes from +320 into 0 and beyond)
+    function project3D(x, y, z, rx, ry, baseScale, currentZoom) {
+      const cosY = Math.cos(ry);
+      const sinY = Math.sin(ry);
+      const x1 = x * cosY - z * sinY;
+      const z1 = z * cosY + x * sinY;
+
+      const cosX = Math.cos(rx);
+      const sinX = Math.sin(rx);
+      const y2 = y * cosX - z1 * sinX;
+      const z2 = z1 * cosX + y * sinX;
+
+      // Camera travels from outside (z = +340 at zoom 0.45) straight into the center (z = 0 at zoom >= 3.0)
+      const cameraOffset = Math.max(-40, 360 - currentZoom * 115);
+      const depth = z2 + cameraOffset;
+
+      // Near-plane clipping so vertices behind the eye don't invert
+      if (depth <= 18) {
+        return { visible: false, depth };
+      }
+
+      const fov = 520;
+      const zoomMagnification = 0.65 + currentZoom * 0.55;
+      const perspective = (fov / depth) * baseScale * zoomMagnification;
+
+      return {
+        visible: true,
+        x: width / 2 + x1 * perspective,
+        y: height / 2 + y2 * perspective,
+        z: z2,
+        depth,
+        scale: perspective
+      };
+    }
+
+    let elapsed = 0;
+    let elapsed4D = 0;
+    let lastTime = performance.now();
+
+    function render(now) {
+      const dt = (now - lastTime) * 0.001;
+      lastTime = now;
+
+      if (!isPaused) {
+        elapsed += dt * speedMultiplier;
+        elapsed4D += dt * rot4DSpeed * speedMultiplier;
+        if (!isDragging) {
+          targetRotY += 0.32 * dt * speedMultiplier;
+        }
+      }
+
+      rotX += (targetRotX - rotX) * 0.08;
+      rotY += (targetRotY - rotY) * 0.08;
+      zoom += (targetZoom - zoom) * 0.1;
+
+      const baseScale = Math.min(width, height) / 720;
+
+      // Pure Black Space Background
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, width, height);
+
+      // Central Monochrome Ambient Halo
+      const haloRadius = Math.max(width, height) * 0.55;
+      const haloGrad = ctx.createRadialGradient(
+        width / 2, height / 2, 10,
+        width / 2, height / 2, haloRadius
+      );
+      haloGrad.addColorStop(0, `rgba(255, 255, 255, ${0.12 * glowIntensity})`);
+      haloGrad.addColorStop(0.5, `rgba(180, 180, 180, ${0.045 * glowIntensity})`);
+      haloGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = haloGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.globalCompositeOperation = 'lighter';
+
+      // 1. Render Monochrome Optical Lens Rings
+      const rings = [
+        { radius: 225, tiltX: 0.4 + Math.sin(elapsed * 0.5) * 0.25, tiltY: elapsed * 0.3, lightness: 92, alpha: 0.42 },
+        { radius: 255, tiltX: -0.6 + Math.cos(elapsed * 0.4) * 0.3, tiltY: -elapsed * 0.4, lightness: 76, alpha: 0.34 },
+        { radius: 285, tiltX: 1.1, tiltY: elapsed * 0.2, lightness: 62, alpha: 0.25 }
+      ];
+
+      rings.forEach((ring) => {
+        ctx.beginPath();
+        let penDown = false;
+        const steps = 140;
+        for (let i = 0; i <= steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          let px = Math.cos(a) * ring.radius;
+          let py = Math.sin(a) * ring.radius;
+          let pz = 0;
+
+          const cy = Math.cos(ring.tiltY), sy = Math.sin(ring.tiltY);
+          const x1 = px * cy - pz * sy;
+          const z1 = pz * cy + px * sy;
+          const cx = Math.cos(ring.tiltX), sx = Math.sin(ring.tiltX);
+          const y2 = py * cx - z1 * sx;
+          const z2 = z1 * cx + py * sx;
+
+          const p = project3D(x1, y2, z2, rotX, rotY, baseScale, zoom);
+          if (!p.visible) {
+            penDown = false;
+            continue;
+          }
+          if (!penDown) {
+            ctx.moveTo(p.x, p.y);
+            penDown = true;
+          } else {
+            ctx.lineTo(p.x, p.y);
+          }
+        }
+        ctx.strokeStyle = `hsla(0, 0%, ${ring.lightness}%, ${Math.min(1, ring.alpha * glowIntensity)})`;
+        ctx.lineWidth = Math.min(4.5, 1.5 * baseScale * (0.7 + zoom * 0.2));
+        ctx.stroke();
+      });
+
+      // 2. Render Monochrome Toroidal Particle Field
+      particles.forEach((pt) => {
+        const u = pt.u + elapsed * pt.speed * 0.25;
+        const v = pt.v + elapsed * pt.speed * 0.4;
+        const x = (pt.R + pt.r * Math.cos(v)) * Math.cos(u);
+        const y = (pt.R + pt.r * Math.cos(v)) * Math.sin(u);
+        const z = pt.r * Math.sin(v);
+
+        const p = project3D(x, y, z, rotX, rotY, baseScale, zoom);
+        if (!p.visible) return;
+
+        // Soft fade when particles get very close to the lens
+        const nearFade = Math.min(1, (p.depth - 18) / 65);
+        const depthAlpha = Math.max(0.1, Math.min(0.95, 260 / (p.depth + 80))) * nearFade;
+        const radius = Math.min(8, pt.size * p.scale);
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(0, 0%, ${pt.brightness}%, ${Math.min(1, depthAlpha * 0.72 * glowIntensity)})`;
+        ctx.fill();
+      });
+
+      // 3. Render 4D-Projected Monochrome Torus Link / Knot Core
+      const numComponents = gcd(paramP, paramQ);
+      const segmentsPerLoop = Math.max(220, Math.floor(540 / numComponents));
+
+      const pulse = 1 + Math.sin(elapsed * 2.2) * 0.04;
+      const thetaXW = elapsed4D * 0.85;
+      const thetaYW = elapsed4D * 0.55;
+
+      for (let c = 0; c < numComponents; c++) {
+        const componentPhase = (c / numComponents) * Math.PI * 2;
+        const componentShadeOffset = (c % 2 === 0) ? 10 : -12;
+
+        const projectedLoop = [];
+        for (let i = 0; i < segmentsPerLoop; i++) {
+          const t = (i / segmentsPerLoop) * Math.PI * 2;
+          const pt4D = get4DTorusLinkPoint(
+            t,
+            paramP,
+            paramQ,
+            componentPhase,
+            thetaXW,
+            thetaYW,
+            stereo4DDepth,
+            165 * pulse
+          );
+          const p = project3D(pt4D.x, pt4D.y, pt4D.z, rotX, rotY, baseScale, zoom);
+          projectedLoop.push({ ...p, w: pt4D.w });
+        }
+
+        for (let i = 0; i < projectedLoop.length; i++) {
+          const curr = projectedLoop[i];
+          const next = projectedLoop[(i + 1) % projectedLoop.length];
+
+          if (!curr.visible || !next.visible) continue;
+
+          const wave = Math.sin((i / segmentsPerLoop) * Math.PI * 6 - elapsed * 3.0 + c * Math.PI);
+          const wLumShift = curr.w * 14 * stereo4DDepth;
+          const lum = Math.max(45, Math.min(100, 78 + componentShadeOffset + wLumShift + wave * 10));
+
+          const nearFade = Math.min(1, (curr.depth - 18) / 55);
+          const depthNorm = Math.max(0.25, Math.min(1, 280 / (curr.depth + 90))) * nearFade;
+
+          // Clamp stroke widths so close-up ribbons stay crisp and luminous
+          const outerWidth = Math.min(34, 20 * curr.scale);
+          const innerWidth = Math.min(10, 5.5 * curr.scale);
+          const nodeRadius = Math.min(4.5, 2.0 * curr.scale);
+
+          // Outer Monochrome Bloom Aura
+          ctx.beginPath();
+          ctx.moveTo(curr.x, curr.y);
+          ctx.lineTo(next.x, next.y);
+          ctx.strokeStyle = `hsla(0, 0%, ${lum}%, ${Math.min(1, 0.2 * depthNorm * glowIntensity)})`;
+          ctx.lineWidth = outerWidth;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+
+          // Inner Silver-White Glassmorphic Core
+          ctx.beginPath();
+          ctx.moveTo(curr.x, curr.y);
+          ctx.lineTo(next.x, next.y);
+          ctx.strokeStyle = `hsla(0, 0%, ${Math.min(100, lum + 15)}%, ${Math.min(1, 0.65 * depthNorm * glowIntensity)})`;
+          ctx.lineWidth = innerWidth;
+          ctx.stroke();
+
+          // Pure White Specular Neural Filament
+          if (i % 4 === 0) {
+            ctx.beginPath();
+            ctx.arc(curr.x, curr.y, nodeRadius, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, 0.9 * depthNorm)})`;
+            ctx.fill();
+          }
+        }
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
